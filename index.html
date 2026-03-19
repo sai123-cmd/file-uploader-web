@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📤 简易文件上传 | File Uploader</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 30px;
+        }
+        .container { max-width: 600px; margin: 0 auto; }
+        
+        h1 {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+            font-size: 28px;
+        }
+        
+        .upload-card {
+            background: white;
+            border-radius: 25px;
+            padding: 40px;
+            box-shadow: 0 30px 80px rgba(0,0,0,0.3);
+        }
+        
+        .drop-zone {
+            border: 3px dashed #ccc;
+            border-radius: 20px;
+            padding: 60px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+        
+        .drop-icon { font-size: 60px; margin-bottom: 20px; }
+        .drop-text { font-size: 18px; color: #666; margin-bottom: 10px; }
+        .drop-hint { font-size: 14px; color: #999; }
+        
+        input[type="file"] { display: none; }
+        
+        .file-list { margin-top: 30px; }
+        
+        .file-item {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 12px;
+            margin-bottom: 10px;
+            animation: slideIn 0.3s ease;
+        }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .file-icon { font-size: 32px; }
+        .file-info { flex: 1; }
+        .file-name { font-size: 16px; font-weight: bold; color: #333; }
+        .file-size { font-size: 13px; color: #888; }
+        
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #e0e0e0;
+            border-radius: 3px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 3px;
+            transition: width 0.3s;
+        }
+        
+        .file-actions { display: flex; gap: 10px; }
+        
+        .file-btn {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+        
+        .file-btn.remove { background: #fee2e2; color: #dc2626; }
+        .file-btn.remove:hover { background: #fecaca; }
+        
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+        
+        .stat-box { text-align: center; }
+        .stat-value { font-size: 24px; font-weight: bold; color: #667eea; }
+        .stat-label { font-size: 13px; color: #888; margin-top: 5px; }
+        
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #10b981;
+            color: white;
+            padding: 15px 25px;
+            border-radius: 10px;
+            display: none;
+            z-index: 1000;
+        }
+        .toast.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📤 简易文件上传</h1>
+        
+        <div class="upload-card">
+            <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                <div class="drop-icon">☁️</div>
+                <div class="drop-text">拖拽文件到这里，或点击选择</div>
+                <div class="drop-hint">支持任意类型的文件</div>
+            </div>
+            <input type="file" id="fileInput" multiple onchange="handleFiles(this.files)">
+            
+            <div class="file-list" id="fileList"></div>
+            
+            <div class="stats">
+                <div class="stat-box">
+                    <div class="stat-value" id="fileCount">0</div>
+                    <div class="stat-label">文件数</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="totalSize">0 KB</div>
+                    <div class="stat-label">总大小</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="uploadedCount">0</div>
+                    <div class="stat-label">已上传</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="toast" id="toast"></div>
+
+    <script>
+        const files = [];
+        
+        const dropZone = document.getElementById('dropZone');
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+        
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+        
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+        
+        function handleFiles(fileList) {
+            Array.from(fileList).forEach(file => {
+                const fileObj = {
+                    id: Date.now() + Math.random(),
+                    file: file,
+                    name: file.name,
+                    size: file.size,
+                    type: file.type,
+                    progress: 0,
+                    uploaded: false
+                };
+                files.push(fileObj);
+                simulateUpload(fileObj);
+            });
+            
+            renderFiles();
+            updateStats();
+        }
+        
+        function simulateUpload(fileObj) {
+            const interval = setInterval(() => {
+                fileObj.progress += Math.random() * 20;
+                if (fileObj.progress >= 100) {
+                    fileObj.progress = 100;
+                    fileObj.uploaded = true;
+                    clearInterval(interval);
+                    updateStats();
+                }
+                updateFileProgress(fileObj.id, fileObj.progress);
+            }, 200);
+        }
+        
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+        
+        function getFileIcon(type) {
+            if (type.startsWith('image/')) return '🖼️';
+            if (type.startsWith('video/')) return '🎬';
+            if (type.startsWith('audio/')) return '🎵';
+            if (type.startsWith('text/')) return '📄';
+            if (type.includes('pdf')) return '📕';
+            if (type.includes('zip') || type.includes('rar')) return '📦';
+            return '📁';
+        }
+        
+        function renderFiles() {
+            const list = document.getElementById('fileList');
+            
+            if (files.length === 0) {
+                list.innerHTML = '';
+                return;
+            }
+            
+            list.innerHTML = files.map(f => `
+                <div class="file-item" id="file-${f.id}">
+                    <span class="file-icon">${getFileIcon(f.type)}</span>
+                    <div class="file-info">
+                        <div class="file-name">${f.name}</div>
+                        <div class="file-size">${formatSize(f.size)}</div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="progress-${f.id}" style="width: ${f.progress}%"></div>
+                        </div>
+                    </div>
+                    <div class="file-actions">
+                        ${f.uploaded 
+                            ? '<span style="color: #10b981;">✅</span>' 
+                            : `<button class="file-btn remove" onclick="removeFile(${f.id})">删除</button>`
+                        }
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        function updateFileProgress(id, progress) {
+            const progressEl = document.getElementById(`progress-${id}`);
+            if (progressEl) {
+                progressEl.style.width = progress + '%';
+            }
+        }
+        
+        function removeFile(id) {
+            const index = files.findIndex(f => f.id === id);
+            if (index > -1) {
+                files.splice(index, 1);
+                renderFiles();
+                updateStats();
+            }
+        }
+        
+        function updateStats() {
+            document.getElementById('fileCount').textContent = files.length;
+            document.getElementById('totalSize').textContent = formatSize(
+                files.reduce((acc, f) => acc + f.size, 0)
+            );
+            document.getElementById('uploadedCount').textContent = 
+                files.filter(f => f.uploaded).length;
+        }
+        
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+    </script>
+</body>
+</html>
